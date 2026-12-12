@@ -1,174 +1,225 @@
-# Bouncing Ball with VGA on Basys 3
+# VGA Bouncing Ball Animation on Basys3
 
-An FPGA-based bouncing ball animation implemented in VHDL for the Digilent Basys 3 development board.
+This project implements a real-time VGA bouncing ball animation in VHDL on the Digilent Basys3 FPGA development board. The design combines VGA timing generation, frame-synchronized object movement, and a five-stage pipelined circle rendering datapath.
 
-The design generates a 640 × 480 VGA output and displays a moving circular object on the screen. The ball position is updated once per video frame and its direction changes automatically when it reaches the screen boundaries.
-
-## Hardware Demonstration
-
-https://github.com/user-attachments/assets/d0cc0d34-213a-4a69-b10e-2e8620b36f33
+The original design has been revised to improve clock management, reset synchronization, DSP resource utilization, arithmetic bit width control, and FPGA implementation quality.
 
 ## Features
 
-* 640 × 480 VGA output
-* Approximately 60 Hz refresh rate
-* 25 MHz pixel clock generated from the 100 MHz board clock
-* Horizontal and vertical synchronization signal generation
-* Circular object rendering using the circle equation
-* Frame-based ball movement
-* Horizontal and vertical boundary detection
-* Automatic direction change at screen edges
-* 12-bit RGB output
-* Synthesizable VHDL design
-* Implemented on the Basys 3 FPGA board
+- 640×480 VGA resolution at approximately 60 Hz (59.52 Hz).
+- MMCM-based 25 MHz pixel clock generation using Xilinx Clocking Wizard.
+- Global clock distribution through BUFG resources.
+- Independent two-stage reset synchronizers with ASYNC_REG attributes.
+- Synchronous reset architecture in the pixel clock domain.
+- Generic-based Ball Engine with configurable screen dimensions and ball radius.
+- Frame-synchronized ball movement using VSYNC edge detection.
+- Horizontal and vertical boundary collision detection.
+- Five-stage pipelined circle rendering datapath.
+- Explicit signed arithmetic and bit width management.
+- DSP48E1 inference with enabled AREG, BREG, MREG, and PREG registers.
+- Data and control signal alignment.
+- Registered RGB, HSYNC, and VSYNC outputs.
+- Automated synthesis, implementation, bitstream generation, and reporting using Tcl.
 
-## Hardware and Tools
+## Hardware and Development Environment
 
-| Item                          | Description            |
-| ----------------------------- | ---------------------- |
-| FPGA Board                    | Digilent Basys 3       |
-| FPGA Device                   | Xilinx Artix-7 XC7A35T |
-| Development Tool              | Vivado 2020.2          |
-| Hardware Description Language | VHDL                   |
-| Input Clock                   | 100 MHz                |
-| Pixel Clock                   | 25 MHz                 |
-| Display Resolution            | 640 × 480              |
-| Ball Radius                   | 20 pixels              |
+| Parameter | Specification |
+|---|---|
+| FPGA Board | Digilent Basys3 |
+| FPGA Device | Artix-7 XC7A35T-1CPG236 |
+| HDL | VHDL |
+| Design Tool | Vivado 2025.2 |
+| System Clock | 100 MHz |
+| Pixel Clock | 25 MHz |
+| Resolution | 640×480 |
+| Color Depth | 12-bit RGB (RGB444) |
+| Refresh Rate | 59.52 Hz |
+| Ball Radius | 20 pixels |
+| Pipeline Depth | 5 stages |
+| Counter-to-Output Latency | 5 clock cycles (200 ns) |
+| Throughput | 1 pixel per clock cycle |
 
-## Project Structure
+## System Architecture
 
-```text
-src/
-├── BallEngine.vhd       # Controls ball position, movement and boundary detection
-├── BouncingBall.vhd     # Top-level module and VGA pixel color generation
-├── ClockDivider.vhd     # Generates the 25 MHz pixel clock
-└── VGAController.vhd    # Generates VGA timing and synchronization signals
+The 100 MHz board clock is converted to a 25 MHz pixel clock using an MMCM. Independent reset synchronizers handle the external reset and MMCM LOCKED signal before releasing the pixel clock domain from reset.
+
+The VGA Controller generates horizontal and vertical pixel coordinates, synchronization signals, and the video enable signal.
+
+The Ball Engine updates the center coordinates of the ball on the rising edge of VSYNC during the vertical blanking interval. The Circle Rendering Pipeline calculates whether each pixel belongs to the ball or the background.
+
+RGB and synchronization signals are aligned through pipeline registers to maintain consistent output latency.
+
+
+```mermaid
+flowchart TD
+    A[100 MHz Board Clock] --> B[Clocking Wizard - MMCM / BUFG]
+    C[External Reset] --> B
+    C --> D[Reset Synchronization]
+    B -->|LOCKED| D
+    B -->|25 MHz| D
+
+    B -->|25 MHz| E[VGA Controller]
+    B -->|25 MHz| F[Ball Engine]
+    B -->|25 MHz| G[Circle Rendering Pipeline]
+
+    D -->|Pixel Reset| E
+    D -->|Pixel Reset| F
+    D -->|Pixel Reset| G
+
+    E -->|VSYNC| F
+    E -->|Pixel Coordinates| G
+    F -->|Ball Center Coordinates| G
+    E -->|HSYNC / VSYNC / Video Enable| H[Control Signal Pipeline]
+
+    B -->|25 MHz| H
+    D -->|Pixel Reset| H
+
+    G -->|Registered RGB444| I[VGA Monitor]
+    H -->|Registered HSYNC / VSYNC| I
+    H -->|Aligned Video Enable| G
 ```
 
-The top-level entity of the project is `bouncing_ball_top`, which is defined in `BouncingBall.vhd`.
 
-## Design Architecture
+## VGA Timing Parameters
 
-<img width="811" height="331" alt="Bouncing Ball Architecture" src="https://github.com/user-attachments/assets/04d1bef9-8611-494e-add0-6865e6bf4dc4" />
+| Parameter | Horizontal | Vertical |
+|---|---:|---:|
+| Active Display | 640 | 480 |
+| Front Porch | 16 | 10 |
+| Sync Pulse | 96 | 2 |
+| Back Porch | 48 | 33 |
+| Total | 800 | 525 |
+| Sync Polarity | Active Low | Active Low |
 
-## Design Overview
+## Ball Engine
 
-The Basys 3 board provides a 100 MHz system clock. The `ClockDivider.vhd` module divides this clock by four to generate the 25 MHz pixel clock required by the VGA timing logic.
+The Ball Engine controls the position and movement of the ball using generic parameters and frame-synchronized coordinate updates.
 
-The `VGAController.vhd` module generates:
+| Parameter | Value |
+|---|---|
+| Initial Position | (320, 240) |
+| Ball Radius | 20 pixels |
+| Horizontal Velocity | ±1 pixel/frame |
+| Vertical Velocity | ±1 pixel/frame |
+| Horizontal Center Limits | 20–619 |
+| Vertical Center Limits | 20–459 |
+| Position Update | Rising edge of VSYNC |
 
-* Horizontal synchronization (`HSYNC`)
-* Vertical synchronization (`VSYNC`)
-* Horizontal pixel position
-* Vertical pixel position
-* Active video region signal
+The direction of movement is reversed when the ball reaches the horizontal or vertical display boundaries. Position updates occur during vertical blanking to prevent movement-related artifacts within the active display area.
 
-The `BallEngine.vhd` module stores the current ball position and movement direction. The position is updated once per video frame using the vertical synchronization signal.
+## Pipelined Circle Rendering
 
-The `BouncingBall.vhd` module connects all components and determines the RGB value of each pixel.
+Circle rendering is based on the squared distance between the current pixel coordinates and the center of the ball.
 
-## VGA Timing
+**dx = x − bx**
 
-The design uses the following timing parameters for the 640 × 480 display mode.
+**dy = y − by**
 
-### Horizontal Timing
+**dist_sq = dx² + dy²**
 
-| Region       | Pixel Clocks |
-| ------------ | -----------: |
-| Visible Area |          640 |
-| Front Porch  |           16 |
-| Sync Pulse   |           96 |
-| Back Porch   |           48 |
-| Total        |          800 |
+A pixel belongs to the ball when:
 
-### Vertical Timing
+**dist_sq ≤ R²**
 
-| Region       | Lines |
-| ------------ | ----: |
-| Visible Area |   480 |
-| Front Porch  |    10 |
-| Sync Pulse   |     2 |
-| Back Porch   |    33 |
-| Total        |   525 |
+The calculation is divided into five sequential pipeline stages to reduce combinational path depth and enable the use of internal DSP48E1 pipeline registers.
 
-Using a 25 MHz pixel clock, the approximate refresh rate is:
+| Stage | Operation | Data Width |
+|---|---|---|
+| S1 | Coordinate subtraction | 11-bit signed |
+| S2 | Squared distance components | 22-bit signed |
+| S3 | Product registers | 22-bit signed |
+| S4 | Squared distance accumulation | 23-bit signed |
+| S5 | Comparison and registered RGB output | 12-bit RGB |
 
-```text
-Refresh Rate = 25,000,000 / (800 × 525)
-             ≈ 59.52 Hz
+HSYNC, VSYNC, and video enable signals are delayed alongside the arithmetic datapath to maintain pixel-level alignment.
+
+After the pipeline is filled, the design generates one pixel per clock cycle, maintaining a throughput of 25 million pixels per second.
+
+
+```mermaid
+flowchart TD
+    A[Pixel and Ball Coordinates]
+    A --> B["S1 - Subtraction: 11-bit"]
+    B --> C["S2 - Multiplication: 22-bit"]
+    C --> D["S3 - Product Registers: 22-bit"]
+    D --> E["S4 - Addition: 23-bit"]
+    E --> F["S5 - Comparison and RGB Registers"]
+    F --> G[RGB444 Output]
+
+    H[HSYNC / VSYNC / Video Enable]
+    H --> I[Control Delay - S1]
+    I --> J[Control Delay - S2]
+    J --> K[Control Delay - S3]
+    K --> L[Control Delay - S4]
+    L -->|Video Enable| F
+    L --> M[Sync Output Registers - S5]
+    M --> N[HSYNC / VSYNC Output]
 ```
 
-## Ball Rendering
 
-The ball is rendered using the circle equation:
+## DSP48E1 Inference
 
-```text
-(x - ball_x)² + (y - ball_y)² ≤ radius²
-```
+The two multiplication operations used for circle rendering are mapped to two DSP48E1 blocks.
 
-For each active pixel, the design calculates the horizontal and vertical distances between the current pixel and the center of the ball.
+The Vivado synthesis report confirms that the internal input, multiplier, and output pipeline registers are enabled in both DSP blocks.
 
-If the calculated squared distance is less than or equal to the squared radius, the pixel is displayed using the ball color. Otherwise, the background color is displayed.
+| DSP Parameter | DSP 1 | DSP 2 |
+|---|---:|---:|
+| AREG | 1 | 1 |
+| BREG | 1 | 1 |
+| MREG | 1 | 1 |
+| PREG | 1 | 1 |
 
-The ball radius is set to 20 pixels.
+The revised datapath eliminates the previously reported DSP pipeline-related DRC warnings without increasing the number of DSP48E1 blocks.
 
-## Ball Movement
+## FPGA Implementation Results
 
-The ball starts at the center of the screen:
+Post-route implementation results obtained using Vivado 2025.2.
 
-```text
-Initial position: (320, 240)
-Initial direction: (+1, +1)
-```
+### Resource Utilization
 
-The ball position is updated by one pixel in both the horizontal and vertical directions for each video frame.
+| Resource | Used | Available | Utilization |
+|---|---:|---:|---:|
+| LUT | 155 | 20,800 | 0.75% |
+| Flip-Flop | 88 | 41,600 | 0.21% |
+| DSP48E1 | 2 | 90 | 2.22% |
+| BRAM | 0 | 50 | 0% |
+| BUFG | 2 | 32 | 6.25% |
+| MMCM | 1 | 5 | 20% |
 
-When the ball reaches one of the display boundaries, the corresponding movement direction is reversed.
+### Timing Analysis
 
-```text
-Horizontal boundary collision → Reverse horizontal direction
-Vertical boundary collision   → Reverse vertical direction
-```
+| Parameter | Result |
+|---|---:|
+| Worst Negative Slack (WNS) | +35.027 ns |
+| Total Negative Slack (TNS) | 0 ns |
+| Worst Hold Slack (WHS) | +0.160 ns |
+| Total Hold Slack (THS) | 0 ns |
+| Setup Violations | 0 |
+| Hold Violations | 0 |
+| Unconstrained Internal Endpoints | 0 |
+| DRC Violations | 0 |
+| Methodology Violations | 0 |
 
-Updating the position once per frame prevents the ball from moving at the 25 MHz pixel clock frequency and creates a visible animation.
+All defined timing constraints are met, and bitstream generation has been completed successfully. External VGA output timing requirements have not been explicitly constrained.
 
-## Display Colors
+## Design Improvements
 
-| Display Element | RGB Value |
-| --------------- | --------- |
-| Ball            | Red       |
-| Background      | Dark Blue |
-| Blanking Region | Black     |
+Compared with the initial implementation, the revised design introduces:
 
-Each color channel has a width of four bits, resulting in a 12-bit RGB output.
+- Replacement of the fabric-based clock divider with MMCM-based clock generation.
+- Independent reset synchronization with asynchronous assertion and synchronous deassertion.
+- Synchronous reset architecture in the pixel clock domain.
+- Improved Ball Engine parametrization, boundary detection, and VSYNC edge detection.
+- Conversion of the combinational circle rendering logic into a five-stage pipelined datapath.
+- Explicit signed arithmetic and sign extension to control arithmetic bit widths.
+- Inference of internal DSP48E1 pipeline registers.
+- Registered and latency-aligned VGA outputs.
+- Resolution of duplicate clock definitions and clock constraint overrides.
+- Elimination of previously reported DRC and methodology violations.
 
-## Module Descriptions
+## Implementation and Hardware Status
 
-### `ClockDivider.vhd`
+The original version was tested on the Digilent Basys3 FPGA development board.
 
-Generates the 25 MHz pixel clock from the 100 MHz Basys 3 system clock.
-
-### `VGAController.vhd`
-
-Generates the VGA synchronization signals, pixel counters and active video signal for the 640 × 480 display area.
-
-### `BallEngine.vhd`
-
-Controls the ball coordinates and movement direction. It also detects collisions with the screen boundaries.
-
-### `BouncingBall.vhd`
-
-Contains the `bouncing_ball_top` entity. It connects the clock divider, VGA controller and ball engine modules and generates the final RGB output.
-
-## Purpose
-
-This project was developed to study the fundamentals of FPGA-based video generation and real-time graphics, including:
-
-* VGA synchronization timing
-* Pixel coordinate generation
-* Frame-based animation
-* Coordinate-based object rendering
-* Boundary and collision detection
-* Modular VHDL design
-
-The project also provides a foundation for more advanced FPGA graphics applications such as multiple moving objects, user-controlled movement, simple games and real-time image processing.
+The revised version has successfully completed synthesis, implementation, static timing analysis, and bitstream generation. Hardware validation of the revised version is pending.
